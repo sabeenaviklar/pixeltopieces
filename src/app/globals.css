@@ -917,3 +917,105 @@ h2 {
 .footer-legal a:hover {
   color: white;
 }
+
+/* Mobile navigation: off-canvas sidebar drawer (issue #8) */
+.sidebar-toggle,
+.sidebar-close,
+.mega-menu-close {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 70;
+    max-width: 85vw;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease-out;
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+  }
+
+  .sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.5);
+    z-index: 65;
+  }
+
+  .sidebar-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    top: 0.75rem;
+    left: 0.75rem;
+    z-index: 45;
+    width: 40px;
+    height: 40px;
+    background: var(--primary-color);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  .sidebar-close {
+    display: block;
+    align-self: flex-end;
+    background: none;
+    border: none;
+    color: white;
+    font-size: 2rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .mega-menu {
+    left: 0;
+    width: 100vw;
+    z-index: 80;
+    overflow-y: auto;
+  }
+
+  .mega-menu-content {
+    padding: 1.5rem;
+  }
+
+  .mega-menu-close {
+    display: block;
+    align-self: flex-start;
+    margin: 1rem 1.5rem 0;
+    background: none;
+    border: none;
+    color: var(--primary-color);
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .navbar {
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem 0.75rem 4rem !important;
+  }
+
+  .navbar .search-bar {
+    min-width: 0;
+  }
+
+  .navbar-links {
+    width: 100%;
+    margin-left: 0 !important;
+    gap: 1.25rem !important;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .navbar-links > * {
+    flex-shrink: 0;
+  }
+}
