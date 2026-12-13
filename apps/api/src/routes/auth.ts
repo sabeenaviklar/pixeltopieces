@@ -1,3 +1,4 @@
+
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
@@ -18,17 +19,27 @@ function validatePassword(password: string): boolean {
   );
 }
 
-// POST /api/v1/auth/register (API / B2B Commercial Token Registration)
+function isDuplicateEmailError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'P2002'
+  );
+}
+
+// POST /api/v1/auth/register
+// API / B2B Commercial Token Registration
 router.post('/register', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email, password, companyName, contactPerson, name, phone } = req.body;
+    const { email, password, companyName, contactPerson, name } = req.body;
 
     if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
       res.status(400).json({ error: 'Invalid email address' });
       return;
     }
 
-    if (!password || !validatePassword(password)) {
+    if (typeof password !== 'string' || !validatePassword(password)) {
       res.status(400).json({
         error: 'Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, and one number',
       });
@@ -38,34 +49,36 @@ router.post('/register', async (req: Request, res: Response): Promise<void> => {
     const normalizedEmail = email.trim().toLowerCase();
     const displayName = contactPerson || name || companyName || null;
 
-    let customer = await prisma.customer.findUnique({
+    // Registration must never authenticate an existing account.
+    const existingCustomer = await prisma.customer.findUnique({
       where: { email: normalizedEmail },
     });
 
-    if (customer) {
-      const token = createToken({ customerId: customer.id, email: customer.email });
-      res.status(201).json({
-        token,
-        customer: {
-          id: customer.id,
-          email: customer.email,
-          name: customer.name,
-          role: customer.role || 'CUSTOMER',
-        },
-      });
+    if (existingCustomer) {
+      res.status(409).json({ error: 'Email already registered' });
       return;
     }
 
+    // Hash password before creating the account.
     const password_hash = await bcrypt.hash(password, 12);
-    customer = await prisma.customer.create({
+
+    const customer = await prisma.customer.create({
       data: {
         email: normalizedEmail,
         password_hash,
-        name: typeof displayName === 'string' && displayName.trim().length > 0 ? displayName.trim() : null,
+        name:
+          typeof displayName === 'string' && displayName.trim().length > 0
+            ? displayName.trim()
+            : null,
       },
     });
 
-    const token = createToken({ customerId: customer.id, email: customer.email });
+    // Issue a token only after successfully creating a new account.
+    const token = createToken({
+      customerId: customer.id,
+      email: customer.email,
+    });
+
     res.status(201).json({
       token,
       customer: {
@@ -76,23 +89,29 @@ router.post('/register', async (req: Request, res: Response): Promise<void> => {
       },
     });
   } catch (error) {
+    // Handle concurrent registrations for the same email.
+    if (isDuplicateEmailError(error)) {
+      res.status(409).json({ error: 'Email already registered' });
+      return;
+    }
+
     console.error('Registration error:', error);
     res.status(500).json({ error: 'Failed to register account' });
   }
 });
 
-// POST /api/v1/auth/signup (Web Cookie Session Signup)
+// POST /api/v1/auth/signup
+// Web Cookie Session Signup
 router.post('/signup', async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password, name } = req.body;
 
-    // Validate fields
     if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
       res.status(400).json({ error: 'Invalid email address' });
       return;
     }
 
-    if (!password || !validatePassword(password)) {
+    if (typeof password !== 'string' || !validatePassword(password)) {
       res.status(400).json({
         error: 'Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, and one number',
       });
@@ -101,7 +120,6 @@ router.post('/signup', async (req: Request, res: Response): Promise<void> => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Check duplicate email
     const existingCustomer = await prisma.customer.findUnique({
       where: { email: normalizedEmail },
     });
@@ -111,22 +129,21 @@ router.post('/signup', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Hash password with bcrypt cost 12
     const password_hash = await bcrypt.hash(password, 12);
 
-    // Create customer
     const customer = await prisma.customer.create({
       data: {
         email: normalizedEmail,
         password_hash,
-        name: typeof name === 'string' && name.trim().length > 0 ? name.trim() : null,
+        name:
+          typeof name === 'string' && name.trim().length > 0
+            ? name.trim()
+            : null,
       },
     });
 
-    // Capture guest session ID before session regeneration
     const guestSessionId = req.sessionID;
 
-    // Regenerate session upon signup for consistency and defense against session fixation
     req.session.regenerate(async (err) => {
       if (err) {
         console.error('Session regenerate error on signup:', err);
@@ -136,12 +153,14 @@ router.post('/signup', async (req: Request, res: Response): Promise<void> => {
 
       req.session.customerId = customer.id;
 
-      // Merge guest cart if items existed
       if (guestSessionId) {
         try {
           await mergeGuestCart(guestSessionId, customer.id);
         } catch (mergeErr) {
-          console.error('[Cart Merge] Error merging guest cart on signup:', mergeErr);
+          console.error(
+            '[Cart Merge] Error merging guest cart on signup:',
+            mergeErr
+          );
         }
       }
 
@@ -151,6 +170,7 @@ router.post('/signup', async (req: Request, res: Response): Promise<void> => {
           res.status(500).json({ error: 'Failed to establish session' });
           return;
         }
+
         res.status(201).json({
           id: customer.id,
           email: customer.email,
@@ -161,6 +181,11 @@ router.post('/signup', async (req: Request, res: Response): Promise<void> => {
       });
     });
   } catch (error) {
+    if (isDuplicateEmailError(error)) {
+      res.status(409).json({ error: 'Email already registered' });
+      return;
+    }
+
     console.error('Signup error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
@@ -171,7 +196,12 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
+    if (
+      !email ||
+      !password ||
+      typeof email !== 'string' ||
+      typeof password !== 'string'
+    ) {
       res.status(400).json({ error: 'Email and password are required' });
       return;
     }
@@ -187,7 +217,12 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const passwordMatch = await bcrypt.compare(password, customer.password_hash);
+    // Verify supplied password against the stored bcrypt hash.
+    const passwordMatch = await bcrypt.compare(
+      password,
+      customer.password_hash
+    );
+
     if (!passwordMatch) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
@@ -208,7 +243,10 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
         try {
           await mergeGuestCart(guestSessionId, customer.id);
         } catch (mergeErr) {
-          console.error('[Cart Merge] Error merging guest cart on login:', mergeErr);
+          console.error(
+            '[Cart Merge] Error merging guest cart on login:',
+            mergeErr
+          );
         }
       }
 
@@ -218,6 +256,7 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
           res.status(500).json({ error: 'Failed to establish session' });
           return;
         }
+
         res.status(200).json({
           id: customer.id,
           email: customer.email,
@@ -250,6 +289,7 @@ router.post('/logout', (req: Request, res: Response): Promise<void> => {
         resolve();
         return;
       }
+
       res.clearCookie('pxp_session');
       res.status(200).json({ message: 'Logged out successfully' });
       resolve();
