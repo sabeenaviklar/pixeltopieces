@@ -7,11 +7,27 @@ import { requireAuth } from '../middleware/requireAuth';
 import { PreflightService } from '../services/PreflightService';
 import { MinioStorageAdapter } from '../infrastructure/adapters/MinioStorageAdapter';
 import { MailhogEmailAdapter } from '../infrastructure/adapters/MailhogEmailAdapter';
+import {
+  createOrderWithUniqueNumber,
+  isOrderNumberUniqueViolation,
+  OrderNumberCollisionError,
+} from '../services/orderNumber';
 
-const router = Router();
-const prisma = new PrismaClient();
-const preflightService = new PreflightService(new MinioStorageAdapter());
-const emailAdapter = new MailhogEmailAdapter();
+export interface OrdersRouterDependencies {
+  prisma?: PrismaClient;
+  loadCart?: typeof loadCart;
+  clearCartKey?: typeof clearCartKey;
+  preflightService?: Pick<PreflightService, 'inspectArtwork'>;
+  emailAdapter?: Pick<MailhogEmailAdapter, 'sendEmail'>;
+}
+
+export function createOrdersRouter(deps: OrdersRouterDependencies = {}): Router {
+  const router = Router();
+  const prisma = deps.prisma ?? new PrismaClient();
+  const loadCartFn = deps.loadCart ?? loadCart;
+  const clearCartKeyFn = deps.clearCartKey ?? clearCartKey;
+  const preflightService = deps.preflightService ?? new PreflightService(new MinioStorageAdapter());
+  const emailAdapter = deps.emailAdapter ?? new MailhogEmailAdapter();
 
 function getCartKey(req: Request): string {
   const customerId = (req.session as any)?.customerId;
@@ -48,7 +64,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     const { customerName, customerEmail, customerPhone, shippingAddress, shippingMethod } = parseResult.data;
 
     const cartKey = getCartKey(req);
-    const items = await loadCart(cartKey);
+    const items = await loadCartFn(cartKey);
 
     if (items.length === 0) {
       res.status(400).json({ error: 'Cannot create order: Cart is empty' });
@@ -68,10 +84,6 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     // 18% GST calculation on Subtotal + Shipping
     const taxAmount = Math.round((subtotal + shippingFee) * 0.18 * 100) / 100;
     const grandTotal = Math.round((subtotal + shippingFee + taxAmount) * 100) / 100;
-
-    // Generate formatted Order Number: PXP-2026-XXXX
-    const existingCount = await prisma.order.count();
-    const orderNumber = `PXP-2026-${String(1001 + existingCount).padStart(4, '0')}`;
 
     const customerId = (req.session as any)?.customerId || null;
 
@@ -150,8 +162,8 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       })
     );
 
-    // Database persistence via Prisma transaction
-    const order = await prisma.order.create({
+    // Database persistence via Prisma transaction with atomic order-number allocation
+    const order = await createOrderWithUniqueNumber(prisma, (orderNumber) => ({
       data: {
         orderNumber,
         customerId,
@@ -194,7 +206,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
           orderBy: { createdAt: 'asc' },
         },
       },
-    });
+    }));
 
     res.status(201).json({
       orderId: order.id,
@@ -210,6 +222,11 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       statusHistory: order.statusHistory,
     });
   } catch (err: any) {
+    if (err instanceof OrderNumberCollisionError || isOrderNumberUniqueViolation(err)) {
+      console.warn('[POST /api/v1/orders Order Number Conflict]', err);
+      res.status(409).json({ error: 'Order number conflict. Please retry your checkout.' });
+      return;
+    }
     console.error('[POST /api/v1/orders Error]', err);
     res.status(500).json({ error: 'Failed to create order' });
   }
@@ -310,7 +327,7 @@ router.post('/:orderId/simulate-payment', async (req: Request, res: Response): P
 
     // Clear active cart from Redis
     const cartKey = getCartKey(req);
-    await clearCartKey(cartKey);
+    await clearCartKeyFn(cartKey);
 
     // Format and send confirmation invoice email via Mailhog
     const itemsTable = updatedOrder.items
@@ -536,4 +553,8 @@ router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
+  return router;
+}
+
+const router = createOrdersRouter();
 export default router;
