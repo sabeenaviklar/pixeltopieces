@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, RequestHandler } from 'express';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { PrismaClient, OrderStatus } from '@prisma/client';
@@ -8,10 +8,17 @@ import { PreflightService } from '../services/PreflightService';
 import { MinioStorageAdapter } from '../infrastructure/adapters/MinioStorageAdapter';
 import { MailhogEmailAdapter } from '../infrastructure/adapters/MailhogEmailAdapter';
 
-const router = Router();
-const prisma = new PrismaClient();
-const preflightService = new PreflightService(new MinioStorageAdapter());
-const emailAdapter = new MailhogEmailAdapter();
+export interface OrdersRouterDependencies {
+  prisma?: PrismaClient;
+  requireAuth?: RequestHandler;
+}
+
+export function createOrdersRouter(deps: OrdersRouterDependencies = {}): Router {
+  const router = Router();
+  const prisma = deps.prisma ?? new PrismaClient();
+  const authMiddleware = deps.requireAuth ?? requireAuth;
+  const preflightService = new PreflightService(new MinioStorageAdapter());
+  const emailAdapter = new MailhogEmailAdapter();
 
 function getCartKey(req: Request): string {
   const customerId = (req.session as any)?.customerId;
@@ -385,7 +392,7 @@ router.post('/:orderId/simulate-payment', async (req: Request, res: Response): P
 });
 
 // 3. GET /api/v1/orders/my-orders: Retrieve authenticated customer's orders
-router.get('/my-orders', requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.get('/my-orders', authMiddleware, async (req: Request, res: Response): Promise<void> => {
   try {
     const customerId = req.customer?.id || (req.session as any)?.customerId;
     if (!customerId) {
@@ -461,10 +468,16 @@ router.get('/my-orders', requireAuth, async (req: Request, res: Response): Promi
   }
 });
 
-// 4. GET /api/v1/orders/:orderId: Retrieve full order details
-router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
+// 4. GET /api/v1/orders/:orderId: Retrieve full order details (owner or admin only)
+router.get('/:orderId', authMiddleware, async (req: Request, res: Response): Promise<void> => {
   try {
     const { orderId } = req.params;
+    const requester = req.customer;
+
+    if (!requester) {
+      res.status(401).json({ error: 'Unauthorized: Please log in' });
+      return;
+    }
 
     const order = await prisma.order.findUnique({
       where: { id: orderId },
@@ -479,6 +492,13 @@ router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
 
     if (!order) {
       res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+
+    const isAdmin = requester.role === 'ADMIN';
+    const isOwner = Boolean(order.customerId && order.customerId === requester.id);
+    if (!isAdmin && !isOwner) {
+      res.status(403).json({ error: 'Forbidden: You do not have access to this order' });
       return;
     }
 
@@ -536,4 +556,8 @@ router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
+  return router;
+}
+
+const router = createOrdersRouter();
 export default router;

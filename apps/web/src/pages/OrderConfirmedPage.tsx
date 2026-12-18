@@ -63,7 +63,15 @@ export default function OrderConfirmedPage() {
     let isMounted = true;
     const fetchOrder = async () => {
       try {
-        const res = await fetch(`/api/v1/orders/${orderId}`);
+        const res = await fetch(`/api/v1/orders/${orderId}`, {
+          credentials: 'include',
+        });
+        if (res.status === 401) {
+          throw new Error('Please log in to view this order');
+        }
+        if (res.status === 403) {
+          throw new Error('You do not have permission to view this order');
+        }
         if (!res.ok) {
           throw new Error('Order not found');
         }
