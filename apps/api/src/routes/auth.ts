@@ -38,26 +38,22 @@ router.post('/register', async (req: Request, res: Response): Promise<void> => {
     const normalizedEmail = email.trim().toLowerCase();
     const displayName = contactPerson || name || companyName || null;
 
-    let customer = await prisma.customer.findUnique({
+    const existingCustomer = await prisma.customer.findUnique({
       where: { email: normalizedEmail },
     });
 
-    if (customer) {
-      const token = createToken({ customerId: customer.id, email: customer.email });
-      res.status(201).json({
-        token,
-        customer: {
-          id: customer.id,
-          email: customer.email,
-          name: customer.name,
-          role: customer.role || 'CUSTOMER',
-        },
+    // An address that is already taken must not yield a token: this request never
+    // proved ownership of the account, so it is not a login. Callers that already
+    // have an account go through /login, which compares the password hash.
+    if (existingCustomer) {
+      res.status(409).json({
+        error: 'Email already registered. Please log in at /api/v1/auth/login to obtain a token',
       });
       return;
     }
 
     const password_hash = await bcrypt.hash(password, 12);
-    customer = await prisma.customer.create({
+    const customer = await prisma.customer.create({
       data: {
         email: normalizedEmail,
         password_hash,
@@ -76,6 +72,15 @@ router.post('/register', async (req: Request, res: Response): Promise<void> => {
       },
     });
   } catch (error) {
+    // Two concurrent registrations for the same address can both pass the lookup
+    // above; the unique index rejects the slower one. Treat that as a duplicate.
+    if ((error as { code?: string })?.code === 'P2002') {
+      res.status(409).json({
+        error: 'Email already registered. Please log in at /api/v1/auth/login to obtain a token',
+      });
+      return;
+    }
+
     console.error('Registration error:', error);
     res.status(500).json({ error: 'Failed to register account' });
   }
