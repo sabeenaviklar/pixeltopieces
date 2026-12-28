@@ -121,8 +121,19 @@ export default function ProductDetailPage() {
   // Configuration state
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
   const [quantity, setQuantity] = useState<number>(1000);
-  const [calcResult, setCalcResult] = useState<CalculationResult | null>(null);
+  const [pricedConfiguration, setPricedConfiguration] = useState<{ key: string; result: CalculationResult } | null>(null);
   const [calculating, setCalculating] = useState<boolean>(false);
+
+  const configurationKey = JSON.stringify({
+    productId: product?.id,
+    quantity,
+    options: selectedOptions,
+  });
+
+  const calcResult =
+    pricedConfiguration?.key === configurationKey
+      ? pricedConfiguration.result
+      : null;
 
   // File upload state
   const [uploadedFile, setUploadedFile] = useState<{ name: string; fileId: string; size: number } | null>(null);
@@ -289,6 +300,7 @@ export default function ProductDetailPage() {
     }
 
     let isMounted = true;
+    setPricedConfiguration(null);
     setCalculating(true);
 
     const timer = setTimeout(async () => {
@@ -305,7 +317,7 @@ export default function ProductDetailPage() {
         if (res.ok) {
           const data: CalculationResult = await res.json();
           if (isMounted) {
-            setCalcResult(data);
+            setPricedConfiguration({ key: configurationKey, result: data });
           }
         } else {
           const errData = await res.json();
@@ -324,7 +336,7 @@ export default function ProductDetailPage() {
       clearTimeout(timer);
       isMounted = false;
     };
-  }, [product, quantity, selectedOptions]);
+  }, [product, quantity, selectedOptions, configurationKey]);
 
   // Handle file selection and upload
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -472,7 +484,7 @@ export default function ProductDetailPage() {
   };
 
   const handleAddToCart = async () => {
-    if (!product) return;
+    if (!product || calculating || uploading || !calcResult) return;
 
     const requiresArtwork = product.spec?.requiresArtwork !== false;
     if (requiresArtwork && !uploadedFile) {
@@ -575,6 +587,8 @@ export default function ProductDetailPage() {
     );
   }
 
+
+  const isVisitingCard = product.sku === 'VISITING_CARD' || product.category === 'visiting_cards';
   const isSquare = selectedOptions['shape'] === 'square';
   const isRounded = selectedOptions['shape'] === 'rounded';
   const isLetterhead = product.sku === 'LETTERHEAD_A4' || product.category === 'stationery_letterheads';
@@ -597,7 +611,7 @@ export default function ProductDetailPage() {
       }
     : getProductDimensions(product, selectedOptions);
 
-  const trimText = isBillBook
+  const trimText = isBillBook || isVisitingCard
     ? `${activeDimensions.trimWidthMm} × ${activeDimensions.trimHeightMm} mm`
     : product.trimWidthMm && product.trimHeightMm
     ? `${product.trimWidthMm} × ${product.trimHeightMm} mm`
@@ -623,7 +637,7 @@ export default function ProductDetailPage() {
   const serialRangeEnd = String(serialEndNum).padStart(serialPadWidth, '0');
 
   return (
-    <div className="py-10 bg-gray-50 min-h-full">
+    <div className="py-6 sm:py-10 bg-[#f7f8f7] min-h-full">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Navigation Breadcrumb */}
         <div className="flex items-center gap-2 text-xs text-gray-500 mb-8">
@@ -655,23 +669,23 @@ export default function ProductDetailPage() {
         )}
 
         {/* 2-Column Responsive Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
           {/* ================= LEFT COLUMN: SPECS & VISUAL PREVIEW ================= */}
           <div className="lg:col-span-5 space-y-6">
             {/* Visual Die-Cut / Substrate Preview */}
-            <div className="bg-white rounded-2xl border border-gray-200 p-8 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 shadow-xs overflow-hidden">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Real-Time Dimension Geometry</span>
                 </span>
                 <span className="text-[11px] font-mono text-gray-400">
-                  {trimText} (+3mm bleed)
+                  {trimText} (+{activeDimensions.bleedMm}mm bleed)
                 </span>
               </div>
 
               {/* Dynamic Interactive Card / Sheet Graphic */}
-              <div className="bg-gradient-to-br from-gray-900 via-[#173424] to-[#0f2318] p-8 rounded-xl flex items-center justify-center min-h-[280px] relative">
+              <div className={`p-6 sm:p-8 rounded-xl flex items-center justify-center min-h-[280px] relative ${isVisitingCard ? "bg-gray-100 border border-gray-200" : "bg-gradient-to-br from-gray-900 via-[#173424] to-[#0f2318]"}`}>
                 {isLetterhead ? (
                   // A4 Letterhead Aspect Ratio (Portrait 210x297mm)
                   <div className="w-48 h-64 bg-white/10 backdrop-blur-md border border-white/20 text-white p-5 rounded-sm flex flex-col justify-between shadow-2xl transition-all duration-300">
@@ -862,73 +876,142 @@ export default function ProductDetailPage() {
                     </div>
                   </div>
                 ) : (
-                  // Visiting Cards (85x55mm) with dynamic shape corners
-                  <div
-                    className={`bg-white/10 backdrop-blur-md border border-white/20 text-white p-5 flex flex-col justify-between shadow-2xl transition-all duration-300 ${
-                      isSquare
-                        ? 'w-48 h-48 rounded-lg'
-                        : isRounded
-                        ? 'w-64 h-36 rounded-2xl'
-                        : 'w-64 h-36 rounded-sm'
-                    }`}
-                  >
-                    <div className="flex justify-between items-center">
-                      <span className="text-[10px] font-mono tracking-widest text-emerald-300 uppercase">
-                        {isRounded ? '6mm Radius' : isSquare ? '1:1 Square' : 'Guillotine Cut'}
-                      </span>
-                      <Layers className="w-4 h-4 text-emerald-400" />
+
+                  // Visiting card geometry preview
+                  <div className="w-full flex flex-col items-center gap-5">
+                    <div className="text-xs font-semibold text-gray-500">
+                      {trimText}
                     </div>
 
-                    <div>
-                      <p className="text-sm font-extrabold tracking-tight truncate">{product.name}</p>
-                      <p className="text-[10px] text-emerald-100/70">
-                        {selectedOptions['shape'] ? selectedOptions['shape'].toUpperCase() : 'STANDARD'} &bull; 350 GSM Artboard
-                      </p>
+                    <div
+                      style={{
+                        aspectRatio: `${activeDimensions.trimWidthMm} / ${activeDimensions.trimHeightMm}`,
+                      }}
+                      className={`relative w-full bg-white border border-gray-400 shadow-xl p-5 flex flex-col justify-between transition-all duration-300 ${
+                        isSquare
+                          ? 'max-w-[210px] rounded-lg'
+                          : isRounded
+                          ? 'max-w-[290px] rounded-2xl'
+                          : 'max-w-[290px] rounded-sm'
+                      }`}
+                    >
+                      <div className="absolute inset-2 border border-dashed border-emerald-500/60 rounded-sm pointer-events-none" />
+
+                      <div className="relative flex items-center justify-between gap-2">
+                        <span className="text-[9px] uppercase tracking-widest font-bold text-emerald-700">
+                          {isRounded
+                            ? 'Rounded Corners'
+                            : isSquare
+                            ? 'Square Format'
+                            : 'Standard Format'}
+                        </span>
+                        <Layers className="w-5 h-5 text-emerald-700 shrink-0" />
+                      </div>
+
+                      <div className="relative">
+                        <div className="w-10 h-1 bg-emerald-700 rounded-full mb-3" />
+                        <p className="text-base font-extrabold text-gray-900">
+                          {product.name}
+                        </p>
+                        <p className="text-[10px] text-gray-500 capitalize">
+                          {product.spec?.substrate || 'Commercial visiting cards'}
+                        </p>
+                      </div>
                     </div>
+
+                    <div className="flex flex-wrap justify-center gap-4 text-[10px] text-gray-600">
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-3 h-3 border border-gray-400 rounded-sm" />
+                        Trim boundary
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-3 h-3 border border-dashed border-emerald-500 rounded-sm" />
+                        Illustrative inner guide
+                      </span>
+                    </div>
+
+                    <p className="text-[10px] text-gray-500 text-center">
+                      Geometry preview only. Review your uploaded artwork using Visual Proof.
+                    </p>
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Industrial Press Bleed & Safety Specifications Card */}
+            {/* Commercial Press Guidelines */}
             <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs">
-              <h3 className="text-sm font-bold text-gray-900 mb-4 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                <span>Commercial Press Guidelines</span>
+              <h3 className="text-base font-bold text-gray-900 mb-2 flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-700" />
+                Commercial Press Guidelines
               </h3>
 
+              <p className="text-xs text-gray-500 mb-5 leading-relaxed">
+                Review the artwork specifications before submitting your design for printing.
+              </p>
+
               <div className="grid grid-cols-2 gap-3 text-xs mb-4">
-                <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
-                  <span className="text-gray-400 block text-[10px] uppercase font-bold">Trim Size</span>
-                  <span className="font-bold text-gray-800">{trimText}</span>
-                </div>
-                <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
-                  <span className="text-gray-400 block text-[10px] uppercase font-bold">Bleed Margin</span>
-                  <span className="font-bold text-gray-800">{product.bleedMm || product.spec?.bleed_mm || 3} mm per edge</span>
-                </div>
-                <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
-                  <span className="text-gray-400 block text-[10px] uppercase font-bold">Safety Margin</span>
-                  <span className="font-bold text-gray-800">
-                    {isBillBook
-                      ? `12 mm ${billBookBindingEdge} bind`
-                      : `${product.spec?.safety_margin_mm || 3} mm inward`}
+                <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                  <span className="text-gray-500 block text-[10px] uppercase font-bold mb-1">
+                    Trim Size
+                  </span>
+                  <span className="font-bold text-gray-900">
+                    {trimText}
                   </span>
                 </div>
-                <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
-                  <span className="text-gray-400 block text-[10px] uppercase font-bold">Color / Resolution</span>
-                  <span className="font-bold text-gray-800">CMYK &bull; {product.defaultDpi || product.spec?.dpi || 300} DPI</span>
+
+                <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                  <span className="text-gray-500 block text-[10px] uppercase font-bold mb-1">
+                    Bleed Margin
+                  </span>
+                  <span className="font-bold text-gray-900">
+                    {activeDimensions.bleedMm} mm per edge
+                  </span>
+                </div>
+
+                <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                  <span className="text-gray-500 block text-[10px] uppercase font-bold mb-1">
+                    Safety Margin
+                  </span>
+                  <span className="font-bold text-gray-900">
+                    {isBillBook
+                      ? `12 mm ${billBookBindingEdge} bind`
+                      : product.spec?.safety_margin_mm != null
+                      ? `${product.spec.safety_margin_mm} mm inward`
+                      : isVisitingCard
+                      ? 'Refer to artwork specifications'
+                      : '3 mm inward'}
+                  </span>
+                </div>
+
+                <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                  <span className="text-gray-500 block text-[10px] uppercase font-bold mb-1">
+                    Resolution
+                  </span>
+                  <span className="font-bold text-gray-900">
+                    {product.defaultDpi || product.spec?.dpi
+                      ? `${product.defaultDpi || product.spec?.dpi} DPI`
+                      : isVisitingCard
+                      ? 'Refer to artwork specifications'
+                      : '300 DPI'}
+                  </span>
                 </div>
               </div>
 
               {product.spec?.substrate && (
-                <div className="mb-3 text-[11px] text-gray-600 bg-gray-50 p-3 rounded-lg border border-gray-100">
-                  <strong className="text-gray-800 block mb-0.5">Substrate Stock:</strong>
+                <div className="mb-4 text-xs text-gray-600 bg-gray-50 p-4 rounded-xl border border-gray-100">
+                  <strong className="text-gray-900 block mb-1">
+                    Substrate Stock
+                  </strong>
                   {product.spec.substrate}
                 </div>
               )}
 
-              <div className="text-[11px] text-gray-500 bg-emerald-50/60 border border-emerald-100 p-3 rounded-lg">
-                <strong>Pre-flight Note:</strong> Please ensure critical text and logos remain within the safety zone to avoid trimming displacement during hydraulic die-cutting.
+              <div className="flex items-start gap-3 bg-emerald-50 border border-emerald-100 p-4 rounded-xl">
+                <AlertCircle className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="text-xs text-emerald-900 leading-relaxed">
+                  <strong className="block mb-1">Pre-flight Checklist</strong>
+                  Keep important text and logos within the recommended safety area and review your artwork before submitting it for production.
+                </div>
               </div>
             </div>
           </div>
@@ -939,7 +1022,7 @@ export default function ProductDetailPage() {
             <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md">
-                  Wholesale Tier Matrix
+                  Wholesale Commercial Printing
                 </span>
                 <span className="text-xs font-semibold text-gray-400">
                   SKU: {product.sku || product.slug}
@@ -949,12 +1032,20 @@ export default function ProductDetailPage() {
                 {product.name}
               </h1>
               <p className="text-xs sm:text-sm text-gray-500 leading-relaxed">
-                Configure your commercial production specifications below. Prices are calculated dynamically against our press volume tiers.
+                Choose your product specifications, select your order quantity and upload your artwork. Your price updates automatically based on your configuration.
               </p>
             </div>
 
             {/* Dynamic Variant Selectors */}
-            <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 shadow-xs space-y-6">
+            <div className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-8 shadow-xs space-y-6">
+              <div className="border-b border-gray-100 pb-4">
+                <h2 className="text-lg font-bold text-gray-900">
+                  Configure Your Product
+                </h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Select your preferred specifications and order quantity.
+                </p>
+              </div>
               {isBillBook && (
                 <div className="space-y-6 border-b border-gray-100 pb-6">
                   {/* Size */}
@@ -1237,7 +1328,7 @@ export default function ProductDetailPage() {
                 return (
                   <div key={axis} className="border-b border-gray-100 pb-6 last:border-0 last:pb-0">
                     <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-3">
-                      Select {axis}
+                      Select {axis.replace(/_/g, " ")}
                     </label>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -1247,6 +1338,7 @@ export default function ProductDetailPage() {
                           <button
                             key={opt.id}
                             type="button"
+                            aria-pressed={isSelected}
                             onClick={() =>
                               setSelectedOptions((prev) => ({
                                 ...prev,
@@ -1299,11 +1391,11 @@ export default function ProductDetailPage() {
                 ) : (
                   <>
                 <div className="flex items-center justify-between mb-3">
-                  <label className="text-xs font-bold uppercase tracking-wider text-gray-700" htmlFor="quantity-select">
+                  <label className="text-xs font-bold uppercase tracking-wider text-gray-700" id="quantity-label">
                     Quantity (Min. {minMoq.toLocaleString()} &bull; Multiples of {step.toLocaleString()})
                   </label>
                   <span className="text-[11px] text-emerald-700 font-semibold">
-                    Higher volume = lower unit cost
+                    Volume-based pricing
                   </span>
                 </div>
 
@@ -1379,7 +1471,7 @@ export default function ProductDetailPage() {
             <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700">
-                  Design Online or Upload Print-Ready Artwork
+                  Your Print-Ready Artwork
                 </h3>
                 <button
                   type="button"
@@ -1528,13 +1620,13 @@ export default function ProductDetailPage() {
                     {uploading ? (
                       <div className="flex flex-col items-center">
                         <Loader2 className="w-6 h-6 text-emerald-700 animate-spin mb-2" />
-                        <span className="text-xs font-semibold text-gray-700">Uploading artwork to MinIO...</span>
+                        <span className="text-xs font-semibold text-gray-700">Uploading your artwork...</span>
                       </div>
                     ) : (
                       <>
                         <UploadCloud className="w-8 h-8 text-gray-400 mb-2" />
                         <span className="text-xs font-bold text-gray-800">
-                          Click to select or drag and drop artwork
+                          Click to select your artwork
                         </span>
                         <span className="text-[11px] text-gray-400 mt-1">
                           PDF, PNG, JPG, TIFF &bull; Up to 30MB
@@ -1552,7 +1644,7 @@ export default function ProductDetailPage() {
               <div className="flex items-center justify-between border-b border-gray-100 pb-4 mb-4">
                 <div>
                   <span className="text-[10px] uppercase font-bold text-gray-400 block tracking-wider">
-                    Calculated Batch Total
+                    Your Order Total
                   </span>
                   <div className="flex items-baseline gap-2 mt-1">
                     <span className="text-3xl font-extrabold text-gray-900 tracking-tight">
@@ -1563,7 +1655,7 @@ export default function ProductDetailPage() {
                       ) : calcResult ? (
                         <>&#8377;{calcResult.total.toLocaleString(undefined, { minimumFractionDigits: 2 })}</>
                       ) : (
-                        <>&#8377;{(Number(product.base_price) * quantity).toFixed(2)}</>
+                        <span className="text-sm font-semibold text-gray-500">Price unavailable</span>
                       )}
                     </span>
                     <span className="text-xs font-semibold text-emerald-700">
@@ -1618,11 +1710,19 @@ export default function ProductDetailPage() {
               <button
                 type="button"
                 onClick={handleAddToCart}
-                disabled={calculating || actionLoading}
+                disabled={calculating || actionLoading || uploading || !calcResult}
                 className="w-full bg-[#173424] hover:bg-[#122b1d] text-white py-4 px-6 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2.5 shadow-lg shadow-emerald-950/20 hover:-translate-y-0.5 disabled:opacity-50"
               >
                 <ShoppingCart className="w-4 h-4 text-emerald-400" />
-                <span>Add to Production Cart &bull; &#8377;{calcResult ? calcResult.total.toLocaleString(undefined, { minimumFractionDigits: 2 }) : (Number(product.base_price) * quantity).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                <span>
+                  {actionLoading
+                    ? 'Adding to Cart...'
+                    : calculating
+                    ? 'Calculating Price...'
+                    : calcResult
+                    ? `Add to Production Cart - INR ${calcResult.total.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
+                    : 'Price Unavailable'}
+                </span>
               </button>
             </div>
           </div>
