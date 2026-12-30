@@ -5,12 +5,19 @@ import { MailhogEmailAdapter } from '../infrastructure/adapters/MailhogEmailAdap
 const router = Router();
 const emailAdapter = new MailhogEmailAdapter();
 
+const ALLOWED_QUANTITY_RANGES = ['1-100', '101-500', '501-1000', '1000+'] as const;
+
+const sanitizeHeaderValue = (value: string): string =>
+  value.replace(/[\r\n\x00-\x1f\x7f]+/g, ' ').trim();
+
 const contactSchema = z.object({
-  name: z.string().trim().min(1, 'Name is required'),
-  email: z.string().trim().email('Valid email is required'),
-  company: z.string().trim().min(1, 'Company is required'),
-  quantityRange: z.string().min(1, 'Quantity range is required'),
-  message: z.string().trim().min(1, 'Message is required'),
+  name: z.string().trim().min(1, 'Name is required').max(120, 'Name must be 120 characters or fewer'),
+  email: z.string().trim().email('Valid email is required').max(254, 'Email must be 254 characters or fewer'),
+  company: z.string().trim().min(1, 'Company is required').max(150, 'Company must be 150 characters or fewer'),
+  quantityRange: z.enum(ALLOWED_QUANTITY_RANGES, {
+    errorMap: () => ({ message: 'Please select a valid quantity range' }),
+  }),
+  message: z.string().trim().min(1, 'Message is required').max(2000, 'Message must be 2000 characters or fewer'),
 });
 
 router.post('/', async (req: Request, res: Response): Promise<void> => {
@@ -40,7 +47,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
 
     await emailAdapter.sendEmail(
       'teampixeltopieces@gmail.com',
-      `New Commercial Production Inquiry - ${company}`,
+      `New Commercial Production Inquiry - ${sanitizeHeaderValue(company)}`,
       emailBody,
       'no-reply@pixeltopieces.local'
     );
