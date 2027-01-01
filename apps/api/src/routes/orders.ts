@@ -22,16 +22,16 @@ function getCartKey(req: Request): string {
 }
 
 const createOrderSchema = z.object({
-  customerName: z.string().min(1, 'Name is required'),
-  customerEmail: z.string().email('Valid email is required'),
-  customerPhone: z.string().min(10, 'Valid 10-digit phone number is required'),
+  customerName: z.string().trim().min(1, 'Name is required').max(120, 'Name must be 120 characters or fewer'),
+  customerEmail: z.string().trim().email('Valid email is required').max(254, 'Email must be 254 characters or fewer'),
+  customerPhone: z.string().trim().min(10, 'Valid 10-digit phone number is required').max(20, 'Phone number must be 20 characters or fewer'),
   shippingAddress: z.object({
-    street: z.string().min(1, 'Street address is required'),
-    landmark: z.string().optional(),
-    city: z.string().min(1, 'City is required'),
-    state: z.string().min(1, 'State is required'),
-    pincode: z.string().regex(/^\d{6}$/, 'Valid 6-digit PIN code is required'),
-    gstin: z.string().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, 'Invalid GSTIN format').optional().or(z.literal('')),
+    street: z.string().trim().min(1, 'Street address is required').max(200, 'Street must be 200 characters or fewer'),
+    landmark: z.string().trim().max(150, 'Landmark must be 150 characters or fewer').optional(),
+    city: z.string().trim().min(1, 'City is required').max(100, 'City must be 100 characters or fewer'),
+    state: z.string().trim().min(1, 'State is required').max(100, 'State must be 100 characters or fewer'),
+    pincode: z.string().trim().regex(/^\d{6}$/, 'Valid 6-digit PIN code is required'),
+    gstin: z.string().trim().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, 'Invalid GSTIN format').optional().or(z.literal('')),
   }),
   shippingMethod: z.enum(['standard', 'express']),
 });
