@@ -43,16 +43,7 @@ router.post('/register', async (req: Request, res: Response): Promise<void> => {
     });
 
     if (customer) {
-      const token = createToken({ customerId: customer.id, email: customer.email });
-      res.status(201).json({
-        token,
-        customer: {
-          id: customer.id,
-          email: customer.email,
-          name: customer.name,
-          role: customer.role || 'CUSTOMER',
-        },
-      });
+      res.status(409).json({ error: 'Email already registered' });
       return;
     }
 
